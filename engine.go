@@ -14,6 +14,16 @@ import (
 // FitnessFunc defines how to evaluate an individual's fitness across one or more objectives, with access to the environment.
 type FitnessFunc[Env any, State any] func(g Genome, env Env) []float64
 
+// GenerationStartHook allows environments to execute custom logic at the start of each generation.
+type GenerationStartHook[Env any, State any] interface {
+	OnGenerationStart(generation int, pop Population[Env, State])
+}
+
+// GenerationEndHook allows environments to execute custom logic (such as resource regeneration) at the end of each generation.
+type GenerationEndHook[Env any, State any] interface {
+	OnGenerationEnd(generation int, pop Population[Env, State])
+}
+
 // WeightedCrossoverer pairs a crossoverer operator with its selection probability weight.
 type WeightedCrossoverer struct {
 	Crossoverer Crossoverer
@@ -315,6 +325,10 @@ func (e *Engine[Env, State]) Step(def *Definition[Env, State]) error {
 		e.evaluate()
 	}
 
+	if hook, ok := interface{}(e.Config.Env).(GenerationStartHook[Env, State]); ok {
+		hook.OnGenerationStart(e.Generation, e.Population)
+	}
+
 	diversity := e.genotypicDiversity()
 	e.DiversityHistory = append(e.DiversityHistory, diversity)
 
@@ -342,6 +356,10 @@ func (e *Engine[Env, State]) Step(def *Definition[Env, State]) error {
 	}
 	e.Generation++
 	e.evaluate()
+
+	if hook, ok := interface{}(e.Config.Env).(GenerationEndHook[Env, State]); ok {
+		hook.OnGenerationEnd(e.Generation, e.Population)
+	}
 	return nil
 }
 
