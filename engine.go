@@ -118,10 +118,11 @@ type EngineConfig[Env any, State any] struct {
 
 	//Logging and debugging
 	Verbose bool
+	Silent  bool
 }
 
 func (c *EngineConfig[Env, State]) log(format string, args ...interface{}) {
-	if c.Verbose {
+	if c.Verbose && !c.Silent {
 		log.Printf(format, args...)
 	}
 }
@@ -342,8 +343,10 @@ func (e *Engine[Env, State]) Step(def *Definition[Env, State]) error {
 	if best != nil {
 		bestFit = best.Fitness
 	}
-	fmt.Printf("Generation %d: Best Fitness = %v, Avg Fitness = %v, Diversity = %.1f%%\n",
-		e.Generation, bestFit, e.Population.AverageFitness(), diversity*100.0)
+	if !e.Config.Silent {
+		fmt.Printf("Generation %d: Best Fitness = %v, Avg Fitness = %v, Diversity = %.1f%%\n",
+			e.Generation, bestFit, e.Population.AverageFitness(), diversity*100.0)
+	}
 
 	newPop, err := e.Config.Strategy.NextGeneration(e, def, e.Population)
 	if err != nil {

@@ -1,8 +1,13 @@
 package nucleotide
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"log"
 	"math"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -970,4 +975,84 @@ func TestEngine_SerializationWithSequenceLoci(t *testing.T) {
 		}
 	}
 }
+
+func TestEngine_Silent(t *testing.T) {
+	runEngine := func(silent bool, verbose bool) (string, string) {
+		// Intercept log package
+		var logBuf bytes.Buffer
+		oldLogWriter := log.Writer()
+		log.SetOutput(&logBuf)
+		defer log.SetOutput(oldLogWriter)
+
+		// Intercept os.Stdout
+		oldStdout := os.Stdout
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("Failed to create pipe: %v", err)
+		}
+		os.Stdout = w
+
+		// Define a minimal engine
+		def := NewDefinition[TestEnv, struct{}]()
+		l1 := def.AddLocus("L1", LocusBehavioral)
+		l1.AddGene("G1", func(ctx Context[TestEnv, struct{}]) {})
+
+		config := EngineConfig[TestEnv, struct{}]{
+			PopulationSize: 10,
+			MaxGenerations: 2,
+			FitnessFunc: func(g Genome, env TestEnv) []float64 {
+				return []float64{1.0}
+			},
+			Selector:     GenericTournamentSelector[TestEnv, struct{}]{Size: 3},
+			Crossoverers: []WeightedCrossoverer{{Crossoverer: SinglePointCrossover{}}},
+			Mutators:     []WeightedMutator{{Mutator: CategoricalMutator{Probability: 0.1}}},
+			Elitism:      1,
+			Verbose:      verbose,
+			Silent:       silent,
+		}
+
+		engine, err := NewEngine[TestEnv, struct{}](config)
+		if err != nil {
+			// Restore stdout first
+			w.Close()
+			os.Stdout = oldStdout
+			t.Fatalf("Failed to create engine: %v", err)
+		}
+
+		_, err = engine.Run(def)
+		if err != nil {
+			// Restore stdout first
+			w.Close()
+			os.Stdout = oldStdout
+			t.Fatalf("Run failed: %v", err)
+		}
+
+		// Restore stdout and read the captured output
+		w.Close()
+		os.Stdout = oldStdout
+		var stdoutBuf bytes.Buffer
+		_, _ = io.Copy(&stdoutBuf, r)
+
+		return stdoutBuf.String(), logBuf.String()
+	}
+
+	// Case 1: Silent=true, Verbose=true
+	stdoutSilent, logSilent := runEngine(true, true)
+	if stdoutSilent != "" {
+		t.Errorf("Expected no stdout when Silent=true, got: %q", stdoutSilent)
+	}
+	if logSilent != "" {
+		t.Errorf("Expected no log output when Silent=true, got: %q", logSilent)
+	}
+
+	// Case 2: Silent=false, Verbose=true
+	stdoutNormal, logNormal := runEngine(false, true)
+	if !strings.Contains(stdoutNormal, "Generation") {
+		t.Errorf("Expected stdout to contain progress output when Silent=false, got: %q", stdoutNormal)
+	}
+	if logNormal == "" {
+		t.Errorf("Expected verbose logs when Silent=false and Verbose=true, but got empty log output")
+	}
+}
+
 
