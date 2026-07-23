@@ -133,11 +133,11 @@ func (s *NSGA2Generation[Env, State]) NextGeneration(e *Engine[Env, State], def 
 		// Sequential pathway fallback
 		for len(offspring) < e.Config.PopulationSize {
 			off1, off2 := breed(e, current, globalScaler)
-			off1.Fitness = e.Config.FitnessFunc(off1.Genome, e.Config.Env)
+			e.EvaluateIndividual(off1)
 			offspring = append(offspring, off1)
 
 			if len(offspring) < e.Config.PopulationSize {
-				off2.Fitness = e.Config.FitnessFunc(off2.Genome, e.Config.Env)
+				e.EvaluateIndividual(off2)
 				offspring = append(offspring, off2)
 			}
 		}
@@ -171,11 +171,11 @@ func (s *NSGA2Generation[Env, State]) NextGeneration(e *Engine[Env, State], def 
 
 				for len(localOffspring) < chunkSize {
 					off1, off2 := breed(e, current, globalScaler)
-					off1.Fitness = e.Config.FitnessFunc(off1.Genome, e.Config.Env)
+					e.EvaluateIndividual(off1)
 					localOffspring = append(localOffspring, off1)
 
 					if len(localOffspring) < chunkSize {
-						off2.Fitness = e.Config.FitnessFunc(off2.Genome, e.Config.Env)
+						e.EvaluateIndividual(off2)
 						localOffspring = append(localOffspring, off2)
 					}
 				}

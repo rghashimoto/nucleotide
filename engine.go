@@ -125,6 +125,9 @@ type EngineConfig[Env any, State any] struct {
 	//Logging and debugging
 	Verbose bool
 	Silent  bool
+
+	// Cache settings
+	EnableFitnessCache bool
 }
 
 func (c *EngineConfig[Env, State]) log(format string, args ...interface{}) {
@@ -146,6 +149,7 @@ type Engine[Env any, State any] struct {
 	SuccessfulMutations int
 	TotalMutations      int
 	mu                  sync.Mutex
+	fitnessCache        *FitnessCache
 }
 
 // NewEngine creates a new evolution engine and performs validation.
@@ -221,6 +225,10 @@ func NewEngine[Env any, State any](config EngineConfig[Env, State]) (*Engine[Env
 		Config:             config,
 		crossoverWeightSum: crossoverWeightSum,
 		mutatorWeightSum:   mutatorWeightSum,
+	}
+
+	if config.EnableFitnessCache {
+		e.fitnessCache = NewFitnessCache()
 	}
 
 	if e.Config.MaxMutationScaler <= 0 {
@@ -462,11 +470,43 @@ func (e *Engine[Env, State]) effectiveConcurrencyLimit() int {
 	return e.Config.ConcurrencyLimit
 }
 
+// EvaluateIndividual evaluates the fitness of a single individual, using the cache if enabled.
+func (e *Engine[Env, State]) EvaluateIndividual(ind *Individual[Env, State]) {
+	if e.fitnessCache != nil {
+		key := genomeToKey(ind.Genome)
+		mu, done, fitnessPtr := e.fitnessCache.GetOrCreateEntry(key)
+
+		mu.Lock()
+		if *done {
+			val := *fitnessPtr
+			copiedFit := make([]float64, len(val))
+			copy(copiedFit, val)
+			ind.Fitness = copiedFit
+			mu.Unlock()
+			return
+		}
+
+		fitness := e.Config.FitnessFunc(ind.Genome, e.Config.Env)
+		copiedFitForCache := make([]float64, len(fitness))
+		copy(copiedFitForCache, fitness)
+
+		*fitnessPtr = copiedFitForCache
+		*done = true
+
+		copiedFitForInd := make([]float64, len(fitness))
+		copy(copiedFitForInd, fitness)
+		ind.Fitness = copiedFitForInd
+		mu.Unlock()
+	} else {
+		ind.Fitness = e.Config.FitnessFunc(ind.Genome, e.Config.Env)
+	}
+}
+
 func (e *Engine[Env, State]) evaluate() {
 	limit := e.effectiveConcurrencyLimit()
 	if e.Config.DisableParallelFitness || limit <= 1 || len(e.Population) <= 1 {
 		for _, ind := range e.Population {
-			ind.Fitness = e.Config.FitnessFunc(ind.Genome, e.Config.Env)
+			e.EvaluateIndividual(ind)
 		}
 	} else {
 		numInds := len(e.Population)
@@ -483,7 +523,7 @@ func (e *Engine[Env, State]) evaluate() {
 				defer wg.Done()
 				for idx := range jobs {
 					ind := e.Population[idx]
-					ind.Fitness = e.Config.FitnessFunc(ind.Genome, e.Config.Env)
+					e.EvaluateIndividual(ind)
 				}
 			}()
 		}
