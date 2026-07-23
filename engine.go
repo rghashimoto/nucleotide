@@ -111,6 +111,12 @@ type EngineConfig[Env any, State any] struct {
 	AgeMutationThreshold int
 	AgeMutationScaler    float64
 
+	// Adaptive Population Size configuration
+	AdaptivePopulation   bool
+	MinPopulationSize    int
+	MaxPopulationSize    int
+	PopulationController AdaptivePopulationController[Env, State]
+
 	// Concurrency settings
 	ConcurrencyLimit            int
 	DisableParallelFitness      bool
@@ -324,6 +330,31 @@ func (e *Engine[Env, State]) Step(def *Definition[Env, State]) error {
 	if len(e.Population) == 0 {
 		e.Population = e.Config.PopulationFunc(def, e.Config.PopulationSize)
 		e.evaluate()
+	}
+
+	// Dynamic population size adjustment
+	if e.Config.AdaptivePopulation && e.Config.PopulationController != nil {
+		newSize := e.Config.PopulationController.GetPopulationSize(e)
+
+		minBound := e.Config.MinPopulationSize
+		if minBound <= 0 {
+			minBound = 10
+		}
+		maxBound := e.Config.MaxPopulationSize
+		if maxBound <= 0 {
+			maxBound = 10000
+		}
+		if newSize < minBound {
+			newSize = minBound
+		}
+		if newSize > maxBound {
+			newSize = maxBound
+		}
+
+		if newSize != e.Config.PopulationSize {
+			e.Config.log("Info: PopulationSize adjusted from %d to %d", e.Config.PopulationSize, newSize)
+			e.Config.PopulationSize = newSize
+		}
 	}
 
 	if hook, ok := interface{}(e.Config.Env).(GenerationStartHook[Env, State]); ok {

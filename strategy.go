@@ -124,19 +124,19 @@ func (s *NSGA2Generation[Env, State]) NextGeneration(e *Engine[Env, State], def 
 		globalScaler = e.Config.MutationController.GetMutationScaler(e)
 	}
 
-	// 1. Generate offspring population Q_t of size N using selection, crossover, and mutation
-	offspring := make(Population[Env, State], 0, len(current))
-	targetSize := len(current)
+	// 1. Generate offspring population Q_t of size N (e.Config.PopulationSize) using selection, crossover, and mutation
+	offspring := make(Population[Env, State], 0, e.Config.PopulationSize)
+	targetSize := e.Config.PopulationSize
 	limit := e.effectiveConcurrencyLimit()
 
 	if e.Config.DisableParallelReproduction || limit <= 1 || targetSize <= 2 {
 		// Sequential pathway fallback
-		for len(offspring) < len(current) {
+		for len(offspring) < e.Config.PopulationSize {
 			off1, off2 := breed(e, current, globalScaler)
 			off1.Fitness = e.Config.FitnessFunc(off1.Genome, e.Config.Env)
 			offspring = append(offspring, off1)
 
-			if len(offspring) < len(current) {
+			if len(offspring) < e.Config.PopulationSize {
 				off2.Fitness = e.Config.FitnessFunc(off2.Genome, e.Config.Env)
 				offspring = append(offspring, off2)
 			}
@@ -197,7 +197,7 @@ func (s *NSGA2Generation[Env, State]) NextGeneration(e *Engine[Env, State], def 
 	fronts := fastNondominatedSort(combined, e.Config.ObjectiveDirections)
 
 	// 4. Fill the next generation population sequentially using the Pareto fronts
-	newPop := make(Population[Env, State], 0, len(current))
+	newPop := make(Population[Env, State], 0, e.Config.PopulationSize)
 	for _, frontIndices := range fronts {
 		if len(frontIndices) == 0 {
 			continue
@@ -206,7 +206,7 @@ func (s *NSGA2Generation[Env, State]) NextGeneration(e *Engine[Env, State], def 
 		// Calculate crowding distances for the current front
 		calculateCrowdingDistances(combined, frontIndices, e.Config.ObjectiveDirections)
 
-		if len(newPop)+len(frontIndices) <= len(current) {
+		if len(newPop)+len(frontIndices) <= e.Config.PopulationSize {
 			for _, idx := range frontIndices {
 				newPop = append(newPop, combined[idx])
 			}
@@ -216,7 +216,7 @@ func (s *NSGA2Generation[Env, State]) NextGeneration(e *Engine[Env, State], def 
 				return combined[frontIndices[i]].CrowdingDistance > combined[frontIndices[j]].CrowdingDistance
 			})
 
-			remaining := len(current) - len(newPop)
+			remaining := e.Config.PopulationSize - len(newPop)
 			for i := 0; i < remaining; i++ {
 				newPop = append(newPop, combined[frontIndices[i]])
 			}
