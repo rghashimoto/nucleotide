@@ -122,3 +122,95 @@ func TestBitFlipMutator(t *testing.T) {
 		}
 	}
 }
+
+func TestSwapCategoricalMutator(t *testing.T) {
+	// 1. Setup definition with 2 compatible loci (each has 3 possible genes)
+	defCompat := NewDefinition[TestEnv, struct{}]()
+	l1 := defCompat.AddLocus("L1", LocusBehavioral)
+	l1.AddGene("G1", func(ctx Context[TestEnv, struct{}]) {})
+	l1.AddGene("G2", func(ctx Context[TestEnv, struct{}]) {})
+	l1.AddGene("G3", func(ctx Context[TestEnv, struct{}]) {})
+
+	l2 := defCompat.AddLocus("L2", LocusBehavioral)
+	l2.AddGene("G4", func(ctx Context[TestEnv, struct{}]) {})
+	l2.AddGene("G5", func(ctx Context[TestEnv, struct{}]) {})
+	l2.AddGene("G6", func(ctx Context[TestEnv, struct{}]) {})
+
+	// Exclude default config locus to keep only L1 and L2
+	defCompat.Loci = []*Locus[TestEnv, struct{}]{l1, l2}
+
+	gCompat := &CategoricalGenome[TestEnv, struct{}]{
+		Definition:  defCompat,
+		GeneIndices: []int{0, 2}, // L1 = G1 (idx 0), L2 = G6 (idx 2)
+	}
+
+	m := SwapCategoricalMutator{Probability: 1.0}
+
+	mutatedCompat := m.Mutate(gCompat).(*CategoricalGenome[TestEnv, struct{}])
+
+	// Original should be unchanged (no parent mutation)
+	if gCompat.GeneIndices[0] != 0 || gCompat.GeneIndices[1] != 2 {
+		t.Errorf("SwapCategoricalMutator mutated parent in-place. Expected [0, 2], got %v", gCompat.GeneIndices)
+	}
+
+	// Output should be swapped: [2, 0]
+	if mutatedCompat.GeneIndices[0] != 2 || mutatedCompat.GeneIndices[1] != 0 {
+		t.Errorf("Expected swapped indices [2, 0], got %v", mutatedCompat.GeneIndices)
+	}
+
+	// 2. Setup definition with incompatible loci
+	defIncompat := NewDefinition[TestEnv, struct{}]()
+	l3 := defIncompat.AddLocus("L3", LocusBehavioral)
+	l3.AddGene("G1", func(ctx Context[TestEnv, struct{}]) {})
+	l3.AddGene("G2", func(ctx Context[TestEnv, struct{}]) {}) // L3 has 2 genes (indices 0, 1)
+
+	l4 := defIncompat.AddLocus("L4", LocusBehavioral)
+	l4.AddGene("G4", func(ctx Context[TestEnv, struct{}]) {})
+	l4.AddGene("G5", func(ctx Context[TestEnv, struct{}]) {})
+	l4.AddGene("G6", func(ctx Context[TestEnv, struct{}]) {})
+	l4.AddGene("G7", func(ctx Context[TestEnv, struct{}]) {})
+	l4.AddGene("G8", func(ctx Context[TestEnv, struct{}]) {}) // L4 has 5 genes (indices 0..4)
+
+	// Exclude default config locus
+	defIncompat.Loci = []*Locus[TestEnv, struct{}]{l3, l4}
+
+	gIncompat := &CategoricalGenome[TestEnv, struct{}]{
+		Definition:  defIncompat,
+		GeneIndices: []int{0, 4}, // L3 = G1 (idx 0), L4 = G8 (idx 4)
+	}
+
+	mutatedIncompat := m.Mutate(gIncompat).(*CategoricalGenome[TestEnv, struct{}])
+
+	// Swapping should be rejected because idx 4 is incompatible with L3 (max genes: 2)
+	if mutatedIncompat.GeneIndices[0] != 0 || mutatedIncompat.GeneIndices[1] != 4 {
+		t.Errorf("Expected incompatible swap to be rejected. Got %v, expected [0, 4]", mutatedIncompat.GeneIndices)
+	}
+
+	// 3. Setup test with immutable loci
+	defImmutable := NewDefinition[TestEnv, struct{}]()
+	l5 := defImmutable.AddLocus("L5", LocusBehavioral)
+	l5.AddGene("G1", func(ctx Context[TestEnv, struct{}]) {})
+	l5.AddGene("G2", func(ctx Context[TestEnv, struct{}]) {})
+
+	l6 := defImmutable.AddLocus("L6", LocusBehavioral)
+	l6.Type = LocusBehavioral
+	l6.Immutable = true // L6 is immutable
+	l6.AddGene("G3", func(ctx Context[TestEnv, struct{}]) {})
+	l6.AddGene("G4", func(ctx Context[TestEnv, struct{}]) {})
+
+	// Exclude default config locus
+	defImmutable.Loci = []*Locus[TestEnv, struct{}]{l5, l6}
+
+	gImmutable := &CategoricalGenome[TestEnv, struct{}]{
+		Definition:  defImmutable,
+		GeneIndices: []int{0, 1},
+	}
+
+	mutatedImmutable := m.Mutate(gImmutable).(*CategoricalGenome[TestEnv, struct{}])
+
+	// Swapping should be rejected because one locus is immutable
+	if mutatedImmutable.GeneIndices[0] != 0 || mutatedImmutable.GeneIndices[1] != 1 {
+		t.Errorf("Expected swap with immutable locus to be rejected. Got %v, expected [0, 1]", mutatedImmutable.GeneIndices)
+	}
+}
+

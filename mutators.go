@@ -4,6 +4,14 @@ import (
 	"math/rand"
 )
 
+// mutableIndexedGenome defines an interface for genomes with index-based genes (like CategoricalGenome).
+type mutableIndexedGenome interface {
+	Genome
+	GetIndices() []int
+	SetIndices([]int)
+	GetLocus(int) (int, bool, bool) // returns numGenes, immutable, ok
+}
+
 // CategoricalMutator chooses a random gene from the possible genes for a locus.
 type CategoricalMutator struct {
 	Probability float64
@@ -20,13 +28,6 @@ func (m CategoricalMutator) Mutate(g Genome) Genome {
 			}
 		}
 		return newComp
-	}
-
-	type mutableIndexedGenome interface {
-		Genome
-		GetIndices() []int
-		SetIndices([]int)
-		GetLocus(int) (int, bool, bool) // returns numGenes, immutable, ok
 	}
 
 	if mg, ok := g.(mutableIndexedGenome); ok {
@@ -102,13 +103,6 @@ func (m CategoricalCreepMutator) Mutate(g Genome) Genome {
 			}
 		}
 		return newComp
-	}
-
-	type mutableIndexedGenome interface {
-		Genome
-		GetIndices() []int
-		SetIndices([]int)
-		GetLocus(int) (int, bool, bool) // returns numGenes, immutable, ok
 	}
 
 	if mg, ok := g.(mutableIndexedGenome); ok {
@@ -196,3 +190,40 @@ func (m DefaultMutator) Mutate(g Genome) Genome {
 		return CategoricalMutator{Probability: prob}.Mutate(genome)
 	}
 }
+
+// SwapCategoricalMutator swaps the values of two compatible loci in a CategoricalGenome.
+type SwapCategoricalMutator struct {
+	Probability float64
+}
+
+func (m SwapCategoricalMutator) Mutate(g Genome) Genome {
+	if mg, ok := g.(mutableIndexedGenome); ok {
+		newG := mg.Copy().(mutableIndexedGenome)
+		indices := newG.GetIndices()
+		n := len(indices)
+		if n >= 2 && rand.Float64() < m.Probability {
+			i := rand.Intn(n)
+			j := rand.Intn(n - 1)
+			if j >= i {
+				j++
+			}
+
+			numGenesI, immutableI, okI := mg.GetLocus(i)
+			numGenesJ, immutableJ, okJ := mg.GetLocus(j)
+
+			if okI && okJ && !immutableI && !immutableJ {
+				valI := indices[i]
+				valJ := indices[j]
+
+				// Ensure compatibility: valI fits in locus J and valJ fits in locus I
+				if valI < numGenesJ && valJ < numGenesI {
+					indices[i], indices[j] = valJ, valI
+					newG.SetIndices(indices)
+				}
+			}
+		}
+		return newG
+	}
+	return g
+}
+
