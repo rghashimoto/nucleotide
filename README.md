@@ -73,6 +73,33 @@ The built-in tournament selector can be enhanced using several advanced, fully o
 - **Hall of Fame competitor mixing**: Integrates historical elite individuals into active tournaments with a specified `HallOfFameProbability` to encourage competition.
 - **Self-Adaptive Sizing**: Individuals can adaptively define their preferred tournament sizing (`TournamentSize`) through parameter genes or custom state interfaces implementing `SelfAdaptiveIndividual`.
 
+### 5. Dynamic Population Sizing
+Nucleotide supports dynamic resizing of the population during evolution to match computational budgets or adapt to search space needs.
+By setting `AdaptivePopulation: true` in `EngineConfig`, you can provide a `PopulationController` (implementing `AdaptivePopulationController[Env, State]`) to compute the target population size for the next generation. Safety bounds (`MinPopulationSize` and `MaxPopulationSize`) are applied automatically to prevent unbounded growth or shrinkage.
+The framework provides several built-in controllers:
+- **`DiversitySigmoidPopulationController`**: Computes size using a smooth logistic sigmoid curve based on diversity (larger population size when diversity is low to encourage exploration, smaller size when diversity is high to save resources).
+- **`DiversityThresholdPopulationController`**: Resizes step-wise if diversity falls below a low threshold (increases size by a factor) or exceeds a high threshold (decreases size by a factor).
+- **`StagnationPopulationController`**: Increases population size if the best fitness has not improved for $N$ generations to help escape local optima, resetting/decaying to baseline when progress is resumed.
+- **`TemporalSchedulePopulationController`**: Scales population size following a linear, exponential, or cosine schedule relative to generation progress.
+- **`CallbackPopulationController`**: Invokes a custom user-defined function `func(e *Engine) int` to determine the size.
+
+### 6. Concurrency-Safe Fitness Memoization Cache
+Evaluating fitness is often the most expensive step in genetic algorithms. Nucleotide includes a built-in, thread-safe memoization cache to avoid redundant evaluations of identical genomes.
+- **Opt-in Activation**: Set `EnableFitnessCache: true` in `EngineConfig` to activate caching.
+- **Race-Free Coalescing (Singleflight)**: Under high concurrency, if multiple identical genomes are evaluated simultaneously for the first time, only one execution of `FitnessFunc` is triggered. The other threads block and automatically receive the computed result once it is done.
+- **Determinism**: Genomes are uniquely and deterministically serialized to string keys (handles `BitGenome`, `FloatGenome`, `SequenceGenome`, `CategoricalGenome`, `CompositeGenome`, and custom types implementing `String()`).
+- **Safety**: Fitness arrays (`[]float64`) are copied when stored and retrieved to prevent references from being mutated by subsequent selection/elitism operations.
+
+### 7. Pointer-Based Adaptive Mutator Wrapper
+For cases where you want to dynamically adjust mutation probabilities from outside the engine (e.g., in a generation hook) without implementing a full controller, Nucleotide provides **`PointerAdaptiveMutator`**:
+- Wraps an existing `Mutator` and updates its `Probability` dynamically based on a shared `float64` pointer before mutating.
+- Supports all built-in mutators (`CategoricalMutator`, `SwapMutator`, `BitFlipMutator`, `GaussianMutator`, `CategoricalCreepMutator`, `SwapCategoricalMutator`, etc.).
+
+### 8. SwapCategoricalMutator for Categorical Genomes
+Designed specifically for `CategoricalGenome`, **`SwapCategoricalMutator`** swaps the gene configurations of two compatible loci within the same individual.
+- Allows migration of strategies between loci while preserving the set of alleles chosen by the individual.
+- Verifies compatibility to ensure that the swapped values fit within the possible gene ranges of the target loci.
+
 ## Multi-Objective Optimization (NSGA-II)
 
 Nucleotide supports **Multi-Objective Optimization** using the **NSGA-II (Nondominated Sorting Genetic Algorithm II)** algorithm. This is suitable when you need to optimize conflicting metrics in tension, such as maximizing performance/throughput while minimizing cost/power consumption.
@@ -201,6 +228,8 @@ Nucleotide is built to be extended. You can customize almost every aspect of the
 | `PopulationFunc[E]` | Defines how the initial population is created. | `config.PopulationFunc = myPopFactory` |
 | `Sequencer[E]` | Controls the order in which behavioral genes are expressed. | Add to "Execution Order" Locus |
 | **Gene Callbacks** | The core logic executed when a gene is expressed. | `locus.AddGene("ID", myCallback)` |
+| `AdaptiveMutationController` | Custom interface for dynamic mutation scaling. | `config.MutationController = myMutController` |
+| `AdaptivePopulationController` | Custom interface for dynamic population sizing. | `config.PopulationController = myPopController` |
 
 ### Example: Custom Sequencer
 You can control the execution flow based on the selected genes:
