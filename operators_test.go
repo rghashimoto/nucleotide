@@ -214,3 +214,31 @@ func TestSwapCategoricalMutator(t *testing.T) {
 	}
 }
 
+func TestPointerAdaptiveMutator(t *testing.T) {
+	// Initialize a BitGenome and a pointer to a float64
+	g := BitGenome{false, false, false}
+	probVal := 0.0
+	probPtr := &probVal
+
+	base := BitFlipMutator{Probability: 0.5} // default base probability is 0.5
+	wrapper := NewPointerAdaptiveMutator(base, probPtr)
+
+	// Case 1: prob = 0.0 -> no mutation
+	mutated1 := wrapper.Mutate(g).(BitGenome)
+	for _, b := range mutated1 {
+		if b {
+			t.Error("PointerAdaptiveMutator: bits mutated with 0.0 probability")
+		}
+	}
+
+	// Case 2: update prob = 1.0 -> all mutated
+	*probPtr = 1.0
+	mutated2 := wrapper.Mutate(g).(BitGenome)
+	for _, b := range mutated2 {
+		if !b {
+			t.Error("PointerAdaptiveMutator: bits failed to mutate with 1.0 probability")
+		}
+	}
+}
+
+

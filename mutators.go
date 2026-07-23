@@ -227,3 +227,75 @@ func (m SwapCategoricalMutator) Mutate(g Genome) Genome {
 	return g
 }
 
+// PointerAdaptiveMutator wraps an existing Mutator and dynamically updates
+// its probability based on a shared float64 pointer before mutating.
+type PointerAdaptiveMutator struct {
+	BaseMutator        Mutator
+	ProbabilityPointer *float64
+}
+
+// NewPointerAdaptiveMutator creates a new PointerAdaptiveMutator wrapping the base mutator.
+func NewPointerAdaptiveMutator(base Mutator, ptr *float64) PointerAdaptiveMutator {
+	return PointerAdaptiveMutator{
+		BaseMutator:        base,
+		ProbabilityPointer: ptr,
+	}
+}
+
+// Mutate dynamically adjusts the probability of the wrapped mutator and performs the mutation.
+func (m PointerAdaptiveMutator) Mutate(g Genome) Genome {
+	if m.ProbabilityPointer == nil {
+		return m.BaseMutator.Mutate(g)
+	}
+
+	prob := *m.ProbabilityPointer
+
+	switch mut := m.BaseMutator.(type) {
+	case CategoricalMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *CategoricalMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case BitFlipMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *BitFlipMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case GaussianMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *GaussianMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case CategoricalCreepMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *CategoricalCreepMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case SwapMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *SwapMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case DefaultMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *DefaultMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case SwapCategoricalMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	case *SwapCategoricalMutator:
+		mut.Probability = prob
+		return mut.Mutate(g)
+	}
+
+	return m.BaseMutator.Mutate(g)
+}
+
+
