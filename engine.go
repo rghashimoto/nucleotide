@@ -128,6 +128,12 @@ type EngineConfig[Env any, State any] struct {
 
 	// Cache settings
 	EnableFitnessCache bool
+
+	// Adaptive Window settings
+	AdaptiveWindow   bool
+	MinWindowSize    int
+	MaxWindowSize    int
+	WindowController AdaptiveWindowController[Env, State]
 }
 
 func (c *EngineConfig[Env, State]) log(format string, args ...interface{}) {
@@ -150,6 +156,7 @@ type Engine[Env any, State any] struct {
 	TotalMutations      int
 	mu                  sync.Mutex
 	fitnessCache        *FitnessCache
+	WindowSize          int
 }
 
 // NewEngine creates a new evolution engine and performs validation.
@@ -246,6 +253,32 @@ func NewEngine[Env any, State any](config EngineConfig[Env, State]) (*Engine[Env
 	if e.Config.AgeMutationScaler <= 0 {
 		config.log("Info: AgeMutationScaler not set or invalid, defaulting to 2.0")
 		e.Config.AgeMutationScaler = 2.0
+	}
+
+	if e.Config.AdaptiveWindow {
+		if e.Config.MinWindowSize <= 0 {
+			config.log("Info: MinWindowSize not set or invalid, defaulting to 10")
+			e.Config.MinWindowSize = 10
+		}
+		if e.Config.MaxWindowSize <= 0 {
+			config.log("Info: MaxWindowSize not set or invalid, defaulting to 100")
+			e.Config.MaxWindowSize = 100
+		}
+		if e.Config.MinWindowSize > e.Config.MaxWindowSize {
+			e.Config.MinWindowSize, e.Config.MaxWindowSize = e.Config.MaxWindowSize, e.Config.MinWindowSize
+		}
+		if e.Config.WindowController == nil {
+			config.log("Info: AdaptiveWindow enabled with no explicit controller, defaulting to LinearDecayWindowController")
+			e.Config.WindowController = NewLinearDecayWindowController[Env, State](e.Config.MinWindowSize, e.Config.MaxWindowSize, e.Config.MaxGenerations)
+		}
+		// Initial window size
+		e.WindowSize = e.Config.WindowController.GetWindowSize(0, 1.0)
+		if e.WindowSize < e.Config.MinWindowSize {
+			e.WindowSize = e.Config.MinWindowSize
+		}
+		if e.WindowSize > e.Config.MaxWindowSize {
+			e.WindowSize = e.Config.MaxWindowSize
+		}
 	}
 
 	if err := e.Config.Strategy.Initialize(e); err != nil {
@@ -503,6 +536,14 @@ func (e *Engine[Env, State]) EvaluateIndividual(ind *Individual[Env, State]) {
 }
 
 func (e *Engine[Env, State]) evaluate() {
+	e.updateWindowSize()
+
+	if e.Config.AdaptiveWindow {
+		if env, ok := interface{}(e.Config.Env).(WindowAwareEnvironment); ok {
+			env.SetWindowSize(e.WindowSize)
+		}
+	}
+
 	limit := e.effectiveConcurrencyLimit()
 	if e.Config.DisableParallelFitness || limit <= 1 || len(e.Population) <= 1 {
 		for _, ind := range e.Population {
@@ -782,3 +823,31 @@ func (e *Engine[Env, State]) getBaseMutationRate(m Mutator) float64 {
 	}
 	return 0.05
 }
+
+func (e *Engine[Env, State]) updateWindowSize() {
+	if e.Config.AdaptiveWindow && e.Config.WindowController != nil {
+		diversity := e.genotypicDiversity()
+		newSize := e.Config.WindowController.GetWindowSize(e.Generation, diversity)
+
+		minBound := e.Config.MinWindowSize
+		if minBound <= 0 {
+			minBound = 10
+		}
+		maxBound := e.Config.MaxWindowSize
+		if maxBound <= 0 {
+			maxBound = 100
+		}
+		if newSize < minBound {
+			newSize = minBound
+		}
+		if newSize > maxBound {
+			newSize = maxBound
+		}
+
+		if newSize != e.WindowSize {
+			e.Config.log("Info: Evaluation window size adjusted from %d to %d for generation %d", e.WindowSize, newSize, e.Generation)
+			e.WindowSize = newSize
+		}
+	}
+}
+
