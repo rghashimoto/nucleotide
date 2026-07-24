@@ -100,6 +100,16 @@ Designed specifically for `CategoricalGenome`, **`SwapCategoricalMutator`** swap
 - Allows migration of strategies between loci while preserving the set of alleles chosen by the individual.
 - Verifies compatibility to ensure that the swapped values fit within the possible gene ranges of the target loci.
 
+### 9. Adaptive Evaluation Windows / Dynamic Training Subset Selection
+To speed up evolution and prevent overfitting (curriculum learning) in data-heavy tasks, Nucleotide allows you to dynamically scale the number of training scenarios/scenarios evaluated each generation.
+By setting `AdaptiveWindow: true` in `EngineConfig`, you can provide a `WindowController` (implementing `AdaptiveWindowController[Env, State]`).
+- **Safety Boundaries**: `MinWindowSize` and `MaxWindowSize` clamp the returned size.
+- **Environment Integration**: If the evolution environment `Env` implements the `WindowAwareEnvironment` interface, the engine automatically calls `SetWindowSize(size)` before each generation's evaluation.
+- **Built-in Controllers**:
+  - **`LinearDecayWindowController`**: Linearly interpolates the window size from `StartSize` to `EndSize` based on generation progress.
+  - **`DiversityFeedbackWindowController`**: Dynamically adjusts the window size based on diversity (larger window size when diversity is low to encourage generalization, smaller size when diversity is high to speed up convergence).
+  - **`CallbackWindowController`**: Invokes a custom user-defined callback `func(generation int, diversity float64) int`.
+
 ## Multi-Objective Optimization (NSGA-II)
 
 Nucleotide supports **Multi-Objective Optimization** using the **NSGA-II (Nondominated Sorting Genetic Algorithm II)** algorithm. This is suitable when you need to optimize conflicting metrics in tension, such as maximizing performance/throughput while minimizing cost/power consumption.
@@ -230,6 +240,7 @@ Nucleotide is built to be extended. You can customize almost every aspect of the
 | **Gene Callbacks** | The core logic executed when a gene is expressed. | `locus.AddGene("ID", myCallback)` |
 | `AdaptiveMutationController` | Custom interface for dynamic mutation scaling. | `config.MutationController = myMutController` |
 | `AdaptivePopulationController` | Custom interface for dynamic population sizing. | `config.PopulationController = myPopController` |
+| `AdaptiveWindowController` | Custom interface for dynamic evaluation window sizing. | `config.WindowController = myWindowController` |
 
 ### Example: Custom Sequencer
 You can control the execution flow based on the selected genes:
