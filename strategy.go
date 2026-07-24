@@ -396,15 +396,17 @@ func breed[Env any, State any](e *Engine[Env, State], current Population[Env, St
 		}
 	}
 
-	// Initialize individual mutation rates if zero
-	if p1.MutationRate == 0 {
-		p1.MutationRate = e.getBaseMutationRate(mut1)
+	// Safely resolve individual mutation rates using local variables to prevent data races
+	mutRate1 := p1.MutationRate
+	if mutRate1 == 0 {
+		mutRate1 = e.getBaseMutationRate(mut1)
 	}
-	if p2.MutationRate == 0 {
-		p2.MutationRate = e.getBaseMutationRate(mut2)
+	mutRate2 := p2.MutationRate
+	if mutRate2 == 0 {
+		mutRate2 = e.getBaseMutationRate(mut2)
 	}
 
-	childMutRate1 := 0.5 * (p1.MutationRate + p2.MutationRate)
+	childMutRate1 := 0.5 * (mutRate1 + mutRate2)
 	childMutRate2 := childMutRate1
 
 	saCtrl, isSelfAdaptive := e.Config.MutationController.(*SelfAdaptiveController[Env, State])
